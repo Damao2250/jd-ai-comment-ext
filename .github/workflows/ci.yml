@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 语法检查 + 冒烟测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: JS 语法检查
+        run: |
+          set -e
+          for f in \
+            background.js \
+            content/content.js \
+            content/main-world.js \
+            options.js \
+            popup.js \
+            shared/defaults.js \
+            test/smoke.js
+          do
+            echo "check $f"
+            node --check "$f"
+          done
+
+      - name: 校验 JSON
+        run: |
+          node -e "
+            for (const f of ['manifest.json', 'package.json']) {
+              JSON.parse(require('fs').readFileSync(f, 'utf8'));
+              console.log('ok', f);
+            }
+          "
+
+      - name: 校验 manifest 关键字段
+        run: |
+          node -e "
+            const m = require('./manifest.json');
+            const p = require('./package.json');
+            const fail = (msg) => { console.error('✗ ' + msg); process.exit(1); };
+            if (m.manifest_version !== 3) fail('manifest_version 必须是 3');
+            if (m.version !== p.version) fail('manifest.json 与 package.json 版本不一致: ' + m.version + ' vs ' + p.version);
+            for (const f of ['background.js', 'options.html', 'popup.html']) {
+              if (!require('fs').existsSync(f)) fail('缺少文件 ' + f);
+            }
+            for (const cs of m.content_scripts) {
+              for (const js of cs.js) {
+                if (!require('fs').existsSync(js)) fail('content_scripts 引用了不存在的文件 ' + js);
+              }
+            }
+            console.log('✓ manifest 校验通过，版本 ' + m.version);
+          "
+
+      - name: 冒烟测试
+        run: npm test

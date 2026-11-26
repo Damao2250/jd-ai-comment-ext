@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 报告安全漏洞
+    url: https://github.com/Damao2250/jd-ai-comment-ext/security/advisories/new
+    about: 请勿用公开 Issue 报告安全问题，使用私密漏洞报告
+  - name: 📖 使用教程
+    url: https://github.com/Damao2250/jd-ai-comment-ext#使用教程
+    about: 安装、配置、试跑检查点、常见问题都在这里
+  - name: 💬 讨论区
+    url: https://github.com/Damao2250/jd-ai-comment-ext/discussions
+    about: 使用心得、模型推荐、非 Bug 的交流

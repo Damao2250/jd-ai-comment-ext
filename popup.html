@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {
+      width: 268px; margin: 0; padding: 14px 16px 16px;
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      font-size: 13px; color: #333; background: #fff;
+    }
+    h1 { font-size: 14px; margin: 0 0 10px; color: #e4393c; }
+    .state {
+      padding: 10px 12px; border-radius: 8px; background: #f7f8fa;
+      font-size: 12px; line-height: 1.6; color: #666; margin-bottom: 12px;
+    }
+    .state b { color: #333; }
+    button {
+      width: 100%; padding: 9px; font-size: 13px; font-weight: 600;
+      border: none; border-radius: 6px; cursor: pointer; font-family: inherit;
+      margin-bottom: 8px;
+    }
+    #go { background: #e4393c; color: #fff; }
+    #go:disabled { background: #ccc; cursor: default; }
+    #opt { background: #f0f0f0; color: #555; margin-bottom: 0; }
+    .tip { font-size: 11px; color: #999; line-height: 1.6; margin-top: 10px; }
+    .tip code { background: #f5f5f5; padding: 1px 4px; border-radius: 3px; font-size: 10px; }
+  </style>
+</head>
+<body>
+  <h1>🤖 京东 AI 自动评价</h1>
+  <div class="state" id="state">检测中…</div>
+  <button id="go" disabled>打开评价中心</button>
+  <button id="opt">⚙️ 设置</button>
+  <div class="tip">
+    打开评价中心后，页面右侧会出现浮窗，点「开始」即可。<br>
+    新版：<code>comment.m.jd.com/pc-static/center</code><br>
+    旧版：<code>club.jd.com/myJdcomments/myJdcomment.action</code>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+name: Bug 报告
+description: 流程卡住、评价没填、配图失败等异常
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请先确认：
+        1. 已按 README「使用教程」走完配置，且「测试连接」通过
+        2. 已在 `chrome://extensions/` 刷新扩展，并刷新了京东页面
+        3. 已搜索过现有 Issue
+
+  - type: input
+    id: version
+    attributes:
+      label: 扩展版本
+      description: 在 `chrome://extensions/` 的扩展卡片上可以看到
+      placeholder: "1.3.0"
+    validations:
+      required: true
+
+  - type: input
+    id: chrome
+    attributes:
+      label: Chrome 版本
+      description: 地址栏输入 `chrome://version` 复制第一行
+      placeholder: "131.0.6778.86 (正式版本) (64 位)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: page
+    attributes:
+      label: 出问题的页面
+      options:
+        - 新版评价中心 comment.m.jd.com/pc-static/center
+        - 新版评价页 comment.m.jd.com/pc-static/publish
+        - 旧版我的评价 club.jd.com/myJdcomments
+        - 京东外卖评价 pc-static/deliveryrate
+        - 设置页 / 工具栏弹窗
+        - 其他（在下方补充）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 模式
+      options:
+        - 评价
+        - 追评
+        - 外卖
+        - 不适用
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 xxx 页面
+        2. 浮窗选「评价」，点「开始」
+        3. 状态停在「...」
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 浮窗上的状态文字原文，越完整越好
+    validations:
+      required: true
+
+  - type: textarea
+    id: console
+    attributes:
+      label: Console 日志
+      description: |
+        F12 → Console → 过滤 `AI Auto Review` → 复制相关日志。
+        **请先删掉 API Key、Cookie、订单号、收货地址等敏感信息。**
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息
+      description: 截图、模型名称、是否开了自动配图、网络环境等

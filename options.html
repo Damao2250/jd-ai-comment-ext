@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>京东 AI 自动评价 · 设置</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0; padding: 28px 20px 60px;
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f5f6f8; color: #333;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 6px; color: #e4393c; }
+    .sub { font-size: 12px; color: #888; margin-bottom: 22px; }
+    .card {
+      background: #fff; border-radius: 10px; padding: 20px 22px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.06); margin-bottom: 16px;
+    }
+    .card h2 { font-size: 14px; margin: 0 0 16px; padding-bottom: 10px; border-bottom: 1px solid #f0f0f0; color: #444; }
+    .field { margin-bottom: 16px; }
+    .field:last-child { margin-bottom: 0; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .hint { font-size: 11px; color: #999; font-weight: 400; margin-left: 6px; }
+    input[type=text], input[type=password], input[type=number], select {
+      width: 100%; box-sizing: border-box; padding: 9px 11px; font-size: 13px;
+      border: 1px solid #dcdfe6; border-radius: 6px; outline: none; background: #fff;
+      font-family: inherit;
+    }
+    input:focus, select:focus { border-color: #e4393c; box-shadow: 0 0 0 3px rgba(228,57,60,.1); }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .row > * { flex: 1; }
+    .row > .fixed { flex: 0 0 auto; }
+    .switch { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .switch input { width: 16px; height: 16px; }
+    .actions { display: flex; gap: 10px; align-items: center; }
+    button {
+      padding: 10px 22px; font-size: 13px; font-weight: 600; border: none; border-radius: 6px;
+      cursor: pointer; font-family: inherit;
+    }
+    #save { background: #e4393c; color: #fff; }
+    #save:hover { background: #c92f32; }
+    #reset { background: #f0f0f0; color: #555; }
+    #test { background: #2b7de9; color: #fff; }
+    #test:disabled { opacity: .6; cursor: default; }
+    #msg { font-size: 12px; margin-left: 4px; }
+    .ok { color: #1a9c4b; } .err { color: #e4393c; }
+    .warn {
+      background: #fff8e6; border: 1px solid #ffe1a8; color: #8a6100;
+      font-size: 12px; line-height: 1.7; padding: 12px 14px; border-radius: 8px;
+    }
+    .warn b { color: #a87200; }
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .presets button { background: #f2f4f7; color: #555; font-weight: 500; padding: 6px 12px; font-size: 12px; }
+    .presets button:hover { background: #e6e9ef; }
+    pre#log {
+      background: #1e1e1e; color: #d4d4d4; font-size: 11px; line-height: 1.6;
+      padding: 12px; border-radius: 8px; max-height: 180px; overflow: auto; margin: 10px 0 0;
+      white-space: pre-wrap; word-break: break-all; display: none;
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🤖 京东 AI 自动评价 · 设置</h1>
+  <div class="sub">本地扩展版 · 移植自 charmingYouYou/JDAIAutoComment</div>
+
+  <div class="card">
+    <h2>大模型接口</h2>
+
+    <div class="field">
+      <label>API 地址 <span class="hint">兼容 OpenAI 格式的 /chat/completions</span></label>
+      <input type="text" id="apiUrl" placeholder="https://api.deepseek.com/v1/chat/completions" spellcheck="false">
+      <div class="presets">
+        <button data-url="https://api.deepseek.com/v1/chat/completions" data-model="deepseek-chat">DeepSeek</button>
+        <button data-url="https://api.openai.com/v1/chat/completions" data-model="gpt-4o-mini">OpenAI</button>
+        <button data-url="https://open.bigmodel.cn/api/paas/v4/chat/completions" data-model="glm-4-flash">智谱 GLM</button>
+        <button data-url="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions" data-model="qwen-plus">通义千问</button>
+        <button data-url="https://api.moonshot.cn/v1/chat/completions" data-model="moonshot-v1-8k">Kimi</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>API Key <span class="hint">仅保存在本机 chrome.storage，不会上传</span></label>
+      <div class="row">
+        <input type="password" id="apiKey" placeholder="sk-..." spellcheck="false" autocomplete="off">
+        <button class="fixed" id="toggleKey" style="background:#f0f0f0;color:#555;padding:9px 14px;">显示</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>模型名称</label>
+      <input type="text" id="modelName" placeholder="deepseek-chat" spellcheck="false">
+    </div>
+
+    <div class="field">
+      <label>失败重试次数 <span class="hint">网关排队超时 / 限流 / 5xx 自动退避重试，默认 4</span></label>
+      <input type="number" id="maxAttempts" min="1" max="10" step="1">
+    </div>
+
+    <div class="actions">
+      <button id="test">测试连接</button>
+      <span id="msg"></span>
+    </div>
+    <pre id="log"></pre>
+  </div>
+
+  <div class="card">
+    <h2>自动化行为</h2>
+
+    <div class="field">
+      <label>自动点击前等待（毫秒） <span class="hint">网络慢可调大，默认 3000</span></label>
+      <input type="number" id="autoClickDelay" min="0" step="500">
+    </div>
+
+    <div class="field">
+      <label class="switch"><input type="checkbox" id="enableImage"> 自动配图（抓商品晒单图随机上传）</label>
+    </div>
+
+    <div class="field">
+      <label>每个商品上传几张晒单图</label>
+      <input type="number" id="imgPerProduct" min="1" max="9" step="1">
+    </div>
+
+    <div class="field">
+      <label>上传完成最长等待（毫秒） <span class="hint">超时即发表，默认 12000</span></label>
+      <input type="number" id="uploadWaitTimeout" min="1000" step="1000">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="actions">
+      <button id="save">保存设置</button>
+      <button id="reset">恢复默认</button>
+      <span id="saveMsg" style="font-size:12px;"></span>
+    </div>
+  </div>
+
+  <div class="warn">
+    <b>⚠️ 使用须知</b><br>
+    本扩展会自动生成并提交商品评价（含统一好评与非本人拍摄的配图），可能违反京东用户协议，涉及评价真实性问题，并可能导致账号被风控、限制或封禁。<br>
+    仅供个人学习与自动化技术研究，请自行评估合规与账号风险，后果自负。<br>
+    <br>
+    <b>使用步骤</b>：填好 API Key → 保存 → 登录京东 → 打开
+    <code>https://comment.m.jd.com/pc-static/center</code>（新版评价中心）或
+    <code>https://club.jd.com/myJdcomments/myJdcomment.action</code>（旧版）→ 页面右侧浮窗点「开始」。
+  </div>
+</div>
+
+<script src="shared/defaults.js"></script>
+<script src="options.js"></script>
+</body>
+</html>
