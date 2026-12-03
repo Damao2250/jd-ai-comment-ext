@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "京东 AI 自动评价（本地版）",
   "version": "1.4.0",
-  "description": "大模型生成评价 + 自动配图 + 自动发表的全自动闭环，由油猴脚本 JDAIAutoComment 移植为 Chrome 本地扩展。",
+  "description": "内置本地模板生成（0 配置、离线、免 API Key）+ 可选云端大模型，自动配图与自动发表的全自动闭环。",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
