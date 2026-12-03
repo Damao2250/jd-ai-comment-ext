@@ -10,6 +10,8 @@
  * 隔离世界全局作用域，var 才能被后续文件读到。
  */
 var JDAI_DEFAULTS = {
+  // 生成方式：auto = 配了 apiKey 走云端，否则走本地模板（0 配置、离线）
+  provider: 'auto',
   apiKey: '',
   apiUrl: 'https://api.deepseek.com/v1/chat/completions',
   modelName: 'deepseek-chat',

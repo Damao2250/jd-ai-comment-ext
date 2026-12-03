@@ -38,6 +38,9 @@
     const LOCK_KEY = 'JD_AI_LOCK';          // 跨标签页互斥锁（localStorage，带心跳）
     const LOCK_TTL = 20000;
     const LOCK_BEAT = 5000;
+    const GEN_HISTORY_KEY = 'JD_AI_GEN_HISTORY'; // 本地模板生成历史（去重用，sessionStorage）
+    const GEN_HISTORY_MAX = 60;
+    const UI_POS_KEY = 'JD_AI_UI_POS';      // 浮窗位置（localStorage，跨页面跳转保留）
 
     // 页面选择器集中管理：京东改版时只需要改这里
     const SEL = {
@@ -211,12 +214,118 @@
     }
 
     // ==================== 控制面板 UI ====================
+    /** 把浮窗限制在可视区内，避免拖出屏幕后找不回来 */
+    function clampPanelPos(left, top, w, h) {
+        const margin = 4;
+        const maxLeft = Math.max(margin, window.innerWidth - w - margin);
+        const maxTop = Math.max(margin, window.innerHeight - h - margin);
+        return {
+            left: Math.min(Math.max(margin, left), maxLeft),
+            top: Math.min(Math.max(margin, top), maxTop)
+        };
+    }
+
+    function applySavedPanelPos($panel) {
+        const el = $panel[0];
+        if (!el) return;
+        let pos = null;
+        try { pos = JSON.parse(localStorage.getItem(UI_POS_KEY) || 'null'); } catch (e) { pos = null; }
+        if (!pos || typeof pos.left !== 'number' || typeof pos.top !== 'number') return;
+        const p = clampPanelPos(pos.left, pos.top, el.offsetWidth || 268, el.offsetHeight || 200);
+        el.style.left = p.left + 'px';
+        el.style.top = p.top + 'px';
+        el.style.right = 'auto';
+    }
+
+    /**
+     * 拖动：按住标题栏拖，位置存 localStorage（跨页面跳转保留）。
+     * 用 pointer 事件同时兼容鼠标与触屏；点 ⚙️/🔍 不触发拖动。
+     */
+    function setupPanelDrag($panel) {
+        const el = $panel[0];
+        if (!el) return;
+        const $handle = $panel.find('h3');
+        if (!$handle.length) return;
+
+        $handle.css({ cursor: 'move', userSelect: 'none' });
+        $handle.attr('title', '按住拖动；双击复位');
+
+        let dragging = false;
+        let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+
+        $handle.on('pointerdown', function (e) {
+            const t = e.target;
+            if (t && (t.id === 'ai-open-options' || t.id === 'ai-diag')) return;
+            if (e.button != null && e.button !== 0) return;
+
+            const rect = el.getBoundingClientRect();
+            dragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            startLeft = rect.left;
+            startTop = rect.top;
+
+            el.style.left = rect.left + 'px';
+            el.style.top = rect.top + 'px';
+            el.style.right = 'auto';
+
+            try { $handle[0].setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            e.preventDefault();
+        });
+
+        $handle.on('pointermove', function (e) {
+            if (!dragging) return;
+            const p = clampPanelPos(
+                startLeft + (e.clientX - startX),
+                startTop + (e.clientY - startY),
+                el.offsetWidth, el.offsetHeight
+            );
+            el.style.left = p.left + 'px';
+            el.style.top = p.top + 'px';
+        });
+
+        function endDrag(e) {
+            if (!dragging) return;
+            dragging = false;
+            try { $handle[0].releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            const rect = el.getBoundingClientRect();
+            try {
+                localStorage.setItem(UI_POS_KEY, JSON.stringify({
+                    left: Math.round(rect.left),
+                    top: Math.round(rect.top)
+                }));
+            } catch (err) { /* ignore */ }
+        }
+        $handle.on('pointerup', endDrag);
+        $handle.on('pointercancel', endDrag);
+
+        // 双击标题栏：清掉保存的位置，回到默认右上角
+        $handle.on('dblclick', function () {
+            try { localStorage.removeItem(UI_POS_KEY); } catch (e) { /* ignore */ }
+            el.style.left = 'auto';
+            el.style.top = '30%';
+            el.style.right = '20px';
+        });
+
+        // 窗口尺寸变化时把面板拉回可视区
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('resize', function () {
+                const rect = el.getBoundingClientRect();
+                const p = clampPanelPos(rect.left, rect.top, el.offsetWidth, el.offsetHeight);
+                el.style.left = p.left + 'px';
+                el.style.top = p.top + 'px';
+                el.style.right = 'auto';
+            });
+        }
+    }
+
     function createUI() {
         const uiHTML = `
             <div id="ai-auto-review-ui" style="position: fixed; top: 30%; right: 20px; width: 268px; background: #fff; border: 2px solid #e4393c; border-radius: 8px; padding: 15px; z-index: 2147483000; box-shadow: 0 4px 12px rgba(0,0,0,0.15); font-family: 'Microsoft YaHei', sans-serif; color: #333;">
                 <h3 style="margin: 0 0 12px 0; font-size: 16px; color: #e4393c; text-align: center; border-bottom: 1px solid #eee; padding-bottom: 10px;">
                     🤖 AI 自动评价助手
                     <span id="ai-open-options" title="打开设置" style="float: right; cursor: pointer; font-size: 15px; color: #888;">⚙️</span>
+                    <span id="ai-diag" title="诊断（输出到控制台）" style="float: right; cursor: pointer; font-size: 15px; color: #888; margin-right: 8px;">🔍</span>
                 </h3>
                 <div id="ai-mode" style="display: flex; justify-content: center; gap: 24px; margin-bottom: 10px; font-size: 13px; color: #333;">
                     <label style="cursor: pointer;"><input type="radio" name="ai-mode" value="review"> 评价</label>
@@ -228,6 +337,10 @@
             </div>
         `;
         $('body').append(uiHTML);
+
+        const $panel = $('#ai-auto-review-ui');
+        applySavedPanelPos($panel);
+        setupPanelDrag($panel);
 
         $('#ai-open-options').click(function () {
             // sendMessage 返回 Promise，try/catch 抓不到异步拒绝
@@ -261,6 +374,8 @@
             if (listTouched) location.reload();
         });
 
+        $('#ai-diag').click(runDiagnostics);
+
         renderToggleBtn();
         renderConfigHint();
     }
@@ -279,6 +394,14 @@
     function renderConfigHint() {
         const $h = $('#ai-config-hint');
         if (!$h.length) return;
+
+        const provider = resolveProvider();
+        if (provider === 'template') {
+            $h.html('✅ 本地模板生成（无需联网 / 无需配置）　配图：' +
+                (SETTINGS.enableImage ? '开' : '关')).css('color', '#999');
+            return;
+        }
+
         const ok = !!SETTINGS.apiKey;
         let host = '';
         try { host = new URL(SETTINGS.apiUrl).host; } catch (e) { host = SETTINGS.apiUrl || '-'; }
@@ -299,6 +422,48 @@
         color = color || '#666';
         $('#ai-status').text('状态：' + text).css('color', color);
         console.log('[AI Auto Review]', text);
+    }
+
+    /**
+     * 诊断：把当前页面的关键状态打到控制台，真机排查用。
+     * 只读，不改变任何页面状态。
+     */
+    function runDiagnostics() {
+        const lines = [];
+        const lock = readLock();
+        lines.push('provider = ' + resolveProvider());
+        lines.push('url = ' + location.href);
+        lines.push('running = ' + running + ' / append = ' + isAppend() +
+            ' / lock = ' + (lock
+                ? lock.id + '（' + Math.round((Date.now() - lock.ts) / 1000) + 's 前心跳）'
+                : 'none') +
+            ' / self = ' + getTabId());
+        lines.push('selectors: textarea=' + $(SEL.textarea).filter(':visible').length +
+            ' name=' + $(SEL.productName).filter(':visible').length +
+            ' publish=' + resolvePublishBtn().length +
+            ' star5=' + $(SEL.star5).filter(':visible').length +
+            ' finish=' + $(SEL.finishReturn).filter(':visible').length);
+
+        const names = $(SEL.productName).filter(':visible').toArray().slice(0, 8);
+        if (names.length) {
+            lines.push('商品识别：');
+            names.forEach(function (el, i) {
+                const t = String($(el).find('a').text() || $(el).text() || '')
+                    .replace(/\s+/g, ' ').trim();
+                let cat = '-';
+                try {
+                    if (typeof JDAIReviewGen !== 'undefined' && t) {
+                        cat = JDAIReviewGen.resolve(t).cat.id;
+                    }
+                } catch (e) { cat = 'err'; }
+                lines.push('  #' + (i + 1) + ' [' + cat + '] ' + t.slice(0, 40));
+            });
+        } else {
+            lines.push('商品识别：（当前页未找到商品名元素）');
+        }
+
+        console.log('[AI Auto Review] 诊断\n' + lines.join('\n'));
+        updateStatus('🔍 诊断已输出到控制台（F12 → Console）', 'blue');
     }
 
     // ==================== 通用工具 ====================
@@ -423,6 +588,8 @@
     }
 
     function checkConfig() {
+        // 本地模板生成不需要任何配置
+        if (resolveProvider() === 'template') return true;
         if (!SETTINGS.apiUrl) {
             updateStatus('❌ 错误：请先点击面板右上角 ⚙️ 配置 API 接口地址！', 'red');
             return false;
@@ -434,9 +601,53 @@
         return true;
     }
 
+    // ==================== 生成方式（provider） ====================
+    /**
+     * auto：配了 API Key 用云端（质量最高），否则走本地模板（0 配置、离线、毫秒级）。
+     * 这样老用户行为不变，新用户开箱即用。
+     */
+    function resolveProvider() {
+        const p = SETTINGS.provider || 'auto';
+        if (p === 'template') return 'template';
+        if (p === 'cloud') return 'cloud';
+        return (SETTINGS.apiKey && String(SETTINGS.apiKey).trim()) ? 'cloud' : 'template';
+    }
+
+    function loadGenHistory() {
+        try {
+            const raw = sessionStorage.getItem(GEN_HISTORY_KEY);
+            if (!raw) return { texts: [], fingerprints: [] };
+            const o = JSON.parse(raw) || {};
+            return {
+                texts: Array.isArray(o.texts) ? o.texts : [],
+                fingerprints: Array.isArray(o.fingerprints) ? o.fingerprints : []
+            };
+        } catch (e) {
+            return { texts: [], fingerprints: [] };
+        }
+    }
+
+    function saveGenHistory(res) {
+        try {
+            const h = loadGenHistory();
+            h.texts.push(res.text);
+            h.fingerprints.push(res.fingerprint);
+            while (h.texts.length > GEN_HISTORY_MAX) h.texts.shift();
+            while (h.fingerprints.length > GEN_HISTORY_MAX) h.fingerprints.shift();
+            sessionStorage.setItem(GEN_HISTORY_KEY, JSON.stringify(h));
+        } catch (e) { /* ignore */ }
+    }
+
     // ==================== 大模型请求 ====================
     function generateProductReview(productName, successCallback, errorCallback) {
         console.log('[AI Auto Review] productName', productName);
+
+        // 本地模板：0 配置、离线、毫秒级（默认路径）
+        if (resolveProvider() === 'template') {
+            generateByTemplate(productName, successCallback, errorCallback);
+            return;
+        }
+
         const task = isAppend()
             ? '这个商品我已经用了一段时间，现在写追评，商品全称是:【' + productName + '】。\n\n请写一段60到100字的追评，写用了一段时间后的真实感受（如耐用度、效果是否稳定、会不会回购），严格遵守以下纪律：'
             : '我刚买了商品，商品全称是:【' + productName + '】。\n\n请写一段60到100字的商品评价，严格遵守以下纪律：';
@@ -481,6 +692,27 @@
         }).catch(function (err) {
             errorCallback(err || '请求超时或网络错误');
         });
+    }
+
+    /**
+     * 本地模板生成。失败不兜底到云端（避免悄悄联网），直接报错让用户看到。
+     */
+    function generateByTemplate(productName, successCallback, errorCallback) {
+        if (typeof JDAIReviewGen === 'undefined') {
+            errorCallback('本地模板引擎未加载（shared/review-gen.js）');
+            return;
+        }
+        try {
+            const res = JDAIReviewGen.generate({
+                productName: productName,
+                mode: isAppend() ? 'append' : 'review',
+                history: loadGenHistory()
+            });
+            saveGenHistory(res);
+            successCallback(res.text);
+        } catch (e) {
+            errorCallback('本地模板生成失败：' + (e && e.message ? e.message : e));
+        }
     }
 
     /**

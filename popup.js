@@ -18,9 +18,13 @@ function setState(html) {
 chrome.storage.local.get('settings', (res) => {
   const s = res.settings || {};
   const hasKey = !!(s.apiKey && String(s.apiKey).trim());
+  const provider = s.provider || 'auto';
+  const isTemplate = provider === 'template' || (provider === 'auto' && !hasKey);
   setState(
-    (hasKey ? '✅ 已配置 API Key<br>' : '⚠️ <b>未配置 API Key</b><br>') +
-    '模型：<b>' + esc(s.modelName || '-') + '</b><br>' +
+    (isTemplate
+      ? '✅ 本地模板生成（无需联网 / 无需配置）<br>'
+      : (hasKey ? '✅ 已配置 API Key<br>' : '⚠️ <b>未配置 API Key</b><br>')) +
+    '模型：<b>' + esc(isTemplate ? '本地模板' : (s.modelName || '-')) + '</b><br>' +
     '自动配图：<b>' + (s.enableImage ? '开启' : '关闭') + '</b>'
   );
 });

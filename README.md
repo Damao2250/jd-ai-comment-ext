@@ -2,7 +2,7 @@
 
 [![License: Unlicense](https://img.shields.io/badge/License-Unlicense-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](manifest.json)
-[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](CHANGELOG.md)
 [![CI](https://github.com/Damao2250/jd-ai-comment-ext/actions/workflows/ci.yml/badge.svg)](https://github.com/Damao2250/jd-ai-comment-ext/actions/workflows/ci.yml)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
@@ -24,7 +24,7 @@
   - [第 3 步：配置大模型](#第-3-步配置大模型)
   - [第 4 步：打开评价中心](#第-4-步打开评价中心)
   - [第 5 步：选择模式](#第-5-步选择模式)
-  - [第 6 步：先试跑一单](#第-6-步先试跑一单)
+  - [第 6 步：先跑一单（盯住）](#第-6-步先跑一单盯住)
   - [第 7 步：放开循环](#第-7-步放开循环)
   - [第 8 步：暂停 / 继续 / 停止](#第-8-步暂停--继续--停止)
   - [京东外卖评价](#京东外卖评价)
@@ -32,6 +32,7 @@
   - [怎么确认它在工作](#怎么确认它在工作)
   - [更新 / 卸载](#更新--卸载)
 - [配置项说明](#配置项说明)
+- [本地模板生成（0 配置）](#本地模板生成0-配置)
 - [目录结构](#目录结构)
 - [开发](#开发)
 - [工作原理要点](#工作原理要点)
@@ -56,6 +57,7 @@
 | jQuery | `@require` 远程加载 | 本地打包 `content/jquery.min.js`（3.7.1） |
 | 接口域名权限 | `@connect *` | 保存设置时按需申请该 API 域名的可选权限 |
 | **失败重试** | 无 | 网关 503 排队超时 / 限流 / 5xx 自动退避重试（4xx 不重试） |
+| **生成方式** | 只能调云端大模型 | 本地模板（0 配置 / 离线 / 毫秒级）或云端，自动选择 |
 | **元素找不到** | 直接卡住 | 轮询重试 3 次 → 仍失败则暂停并保留断点，不会「按钮显示暂停、实际什么也不做」 |
 | **循环状态** | `localStorage`（关标签页后重开仍会自动跑） | `sessionStorage`（关标签页即停，跨页面跳转不丢） |
 | **多标签页** | 无保护 | `localStorage` 互斥锁 + 心跳，同一时间只允许一个标签页跑 |
@@ -70,6 +72,7 @@
 ```
 1. chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → 选本目录
 2. 点扩展图标 → ⚙️ 设置 → 填 API Key → 测试连接 → 保存设置 → 允许权限
+   （不想配 Key 可跳过：默认走本地模板，0 配置、离线、毫秒级）
 3. 打开 https://comment.m.jd.com/pc-static/center
 4. 页面右侧浮窗 → 选「评价」→ 点「开始」
 5. 想停就点「暂停」
@@ -118,6 +121,8 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 
 ### 第 3 步：配置大模型
 
+> 不想配 API Key 可以跳过这一步：设置页「生成方式」选「本地模板」即可，0 配置、离线、毫秒级（见 [本地模板生成](#本地模板生成0-配置)）。
+
 在设置页里从上往下填：
 
 1. **API 地址**：点一个预设按钮（DeepSeek / OpenAI / 智谱 GLM / 通义千问 / Kimi）会自动填好地址和模型名；用自建网关就手填，必须是 `http://` 或 `https://` 开头的完整 `/chat/completions` 地址。
@@ -148,7 +153,7 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 **怎么确认扩展生效了**：页面右侧中部会出现一个红边框的浮窗「🤖 AI 自动评价助手」。
 
 - 没出现 → 检查地址是不是上面这两个（URL 必须在 `manifest.json` 的 `matches` 里）；刚改过代码的话到 `chrome://extensions/` 点扩展卡片上的 🔄 刷新。
-- 浮窗里显示 `⚠️ 未配置 API Key` → 回第 3 步。
+- 浮窗里显示 `⚠️ 未配置 API Key` → 回第 3 步；显示 `✅ 本地模板生成` 说明走的是本地模板，无需配置。
 
 ### 第 5 步：选择模式
 
@@ -163,9 +168,9 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 
 > 切换模式后如果已经在列表页，页面会自动刷新一次以重新加载对应列表。
 
-### 第 6 步：先试跑一单
+### 第 6 步：先跑一单（盯住）
 
-第一次用**别直接放开循环**，先盯一单走完。建议先把设置页的「每个商品上传几张图」改成 `1`，跑通后再改回 `2`。
+第一次用**别直接放开循环**，先盯一单走完。建议先把设置页的「每个商品上传几张图」改成 `1`，并把「自动点击前等待」调到 `8000`，给自己留出点「暂停」的时间；跑通后再改回 `2` / `3000`。
 
 1. 点浮窗里的 **开始**。
 2. 观察浮窗状态文字，正常会依次出现：
@@ -195,7 +200,7 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 
 ### 第 7 步：放开循环
 
-确认试跑没问题后：
+确认这一单没问题后：
 
 1. 把「每个商品上传几张图」改回 `2`（或你想要的张数）。
 2. 回到评价中心，点 **开始**。
@@ -264,6 +269,7 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 
 | 配置项 | 默认值 | 范围 | 说明 |
 |--------|--------|------|------|
+| 生成方式 | `auto` | auto / template / cloud | auto = 配了 API Key 走云端，否则本地模板（离线、0 配置） |
 | API 地址 | `https://api.deepseek.com/v1/chat/completions` | — | 兼容 OpenAI 格式的 Chat Completions 接口 |
 | API Key | 空 | — | 仅存本机。留空会二次确认（本地免鉴权网关可留空） |
 | 模型名称 | `deepseek-chat` | — | 按接口提供商填 |
@@ -275,6 +281,21 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 
 ---
 
+## 本地模板生成（0 配置）
+
+不想配 API Key、或者想完全离线跑，把设置页「生成方式」选成 **本地模板**（默认 `auto` 在没有 API Key 时也会自动走这条路）。
+
+- **原理**：按商品名识别品类与子类型（京东标题关键词密集，正则识别很可靠）→ 从该品类的属性短语库 + 篇章模板组合出 60~100 字评价 → 校验（长度 / 禁用词 / 不复述商品名 / 3-gram 去重）→ 回填。
+- **规模**：87 个品类 / 76 个子类型 / 823 条短语 / 39 个卖点词 / 25 个篇章模板；子类型机制保证「牙膏」不会用到「牙线」的属性、「鸡蛋」不会用到「猪肉」的属性。
+- **卖点词回填**：从商品名抽「加厚 / 防水 / 静音 / 大容量 / 食品级…」映射成评价句，即使品类没收录也能写出具体评价。
+- **覆盖率报告**：`npm run coverage -- 商品名.txt`，输出每条商品的品类识别 + 未覆盖清单，方便按需补语料。
+- **优点**：毫秒级、不联网、不产生费用、零幻觉；能回填规格（`30cm*60m`、`3卷90只`），这是 LLM 容易编错的地方。
+- **缺点**：结构多样性靠模板数量，长尾品类会落到通用兜底 + 卖点词（安全但不如已收录品类具体）。
+- **调语料**：改 `shared/review-corpus.js` 即可，改完 `npm test` 会自动跑语料自检（禁用词 / 长度 / 属性句重复）。
+- **预览**：设置页「测试连接」在本地模板模式下会直接生成 10 条样例并显示语料规模。
+
+---
+
 ## 目录结构
 
 ```
@@ -282,20 +303,27 @@ jd-ai-comment-ext/
 ├── manifest.json              # MV3 清单
 ├── background.js              # Service Worker：代发大模型请求 / 抓图 / 抓 JSON / 默认设置
 ├── shared/
-│   └── defaults.js            # 默认配置（background / content / options 共用一份）
+│   ├── defaults.js            # 默认配置（background / content / options 共用一份）
+│   ├── review-corpus.js       # 本地评价语料（品类 / 属性 / 短语 / 篇章模板）
+│   └── review-gen.js          # 本地模板生成引擎（纯函数：分类/组装/校验/去重）
 ├── content/
 │   ├── main-world.js          # 页面主世界补丁：接管 window.open（单标签页导航）
 │   ├── jquery.min.js          # 本地 jQuery 3.7.1
 │   └── content.js             # 核心逻辑（移植自油猴脚本）
 ├── options.html / options.js  # 设置页
 ├── popup.html / popup.js      # 工具栏弹窗
-├── test/smoke.js              # 冒烟测试（Node，无依赖）
+├── test/
+│   ├── preflight.js           # 加载前自检（manifest / 权限 / MV3 红线）
+│   ├── coverage.js            # 品类覆盖率报告（未覆盖清单）
+│   ├── smoke.js               # 冒烟测试（Node，无依赖）
+│   └── review-gen.test.js     # 本地模板引擎量化测试
 ├── icons/                     # 图标
 ├── .github/
 │   ├── workflows/ci.yml       # CI：语法检查 + manifest 校验 + 冒烟测试
 │   ├── ISSUE_TEMPLATE/        # Issue 表单
 │   └── PULL_REQUEST_TEMPLATE.md
-├── package.json               # 只有 npm test 脚本，无依赖
+├── package.json               # 只有 test / coverage 脚本，无依赖
+├── TESTING.md                 # 真机验证清单（单条 → 追评 → 外卖 → 互斥 → 断点）
 ├── CHANGELOG.md               # 更新日志（Keep a Changelog）
 ├── CONTRIBUTING.md            # 贡献指南
 ├── CODE_OF_CONDUCT.md         # 行为准则
@@ -311,8 +339,12 @@ jd-ai-comment-ext/
 无构建步骤，改完直接在 `chrome://extensions/` 点扩展卡片上的刷新按钮，再刷新京东页面即可。
 
 ```bash
-npm test        # = node test/smoke.js，用 DOM/chrome/fetch 桩跑关键路径（约 40 秒）
+npm test                          # preflight + smoke + review-gen，约 40 秒
+npm run coverage -- 商品名.txt     # 品类覆盖率报告（未覆盖清单）
 ```
+
+真机验证请按 [TESTING.md](TESTING.md) 走：**先只留 1 个待评价商品跑通一单，再放开循环**。
+浮窗右上角 🔍 会把 provider / 锁状态 / 选择器命中数 / 品类识别输出到控制台。
 
 冒烟测试覆盖：列表步骤、找不到元素的轮询重试与兜底暂停、追评模式、跨标签页互斥锁、
 评价回填（含 `content` 为分段数组的模型响应）、background 抓取白名单、503 退避重试、4xx 不重试。
@@ -324,7 +356,8 @@ npm test        # = node test/smoke.js，用 DOM/chrome/fetch 桩跑关键路径
 
 ## 工作原理要点
 
-- **评价生成**：逐个可见输入框（旧版 `.f-textarea textarea` / 新版 `textarea.rate-comment-content-textarea`）取商品名（`.p-name` / `.rate-comment-goods-title`），调大模型生成 60–100 字评价，经原生 value setter 回填并派发 `input`/`change`（React 受控输入框必须这样写）。失败不兜底，直接暂停并显示原因。
+- **评价生成**：逐个可见输入框（旧版 `.f-textarea textarea` / 新版 `textarea.rate-comment-content-textarea`）取商品名（`.p-name` / `.rate-comment-goods-title`），按 `provider` 分发：本地模板（默认，离线）或云端大模型，生成 60–100 字评价，经原生 value setter 回填并派发 `input`/`change`（React 受控输入框必须这样写）。失败不兜底，直接暂停并显示原因。
+- **本地模板**：品类/子类型识别 → 属性短语 + 卖点词 + 篇章模板组装 → 校验（长度 / 禁用词 / 不复述商品名 / 3-gram 去重）→ 回填；规格（`30cm*60m`、`3卷90只`）直接从标题回填，零幻觉。
 - **元素快照**：进入评价流程时对输入框 / 商品名做一次快照，后续按引用操作。京东前端是 React，回填后可能重渲染，每轮重新查询会让下标与 DOM 顺序错位、把评价写到错误商品上。
 - **自动配图**：调 `club.jd.com/discussion/getProductPageImageCommentList.action?productId=<sku>` 取晒单图 → 随机取 N 张 → background 跨域抓成 data URL → 还原 Blob → canvas 重编码为真 JPEG（京东按文件头校验，CDN 常返回 webp）→ `DataTransfer` 写入 `input[type=file]` 并派发 `change`，绕过系统文件框。
 - **单标签页导航**：点击前把祖先链 `<a>`/`<form>` 的 `target` 改为 `_self`（点击后还原），并给 `<html>` 打 `data-jdai-open-guard="1"`，主世界补丁据此把 `window.open(url)` 改为本页跳转（同步生效，点击后立即撤销）。
@@ -341,6 +374,7 @@ npm test        # = node test/smoke.js，用 DOM/chrome/fetch 桩跑关键路径
 ### 安装 / 配置
 
 - **浮窗没出现**：确认当前 URL 在 `manifest.json` 的 `matches` 列表里；改过 manifest 后需在 `chrome://extensions/` 点刷新，并刷新京东页面。
+- **浮窗挡住内容**：按住浮窗标题栏拖动即可，位置会记住；双击标题栏复位到右上角。
 - **提示「未授权访问该接口域名」**：设置页保存时拒绝了权限弹窗，重新点保存并允许。
 - **点「测试连接」报 `HTTP 401 / 403`**：API Key 无效、没有该模型权限，或该 Key 余额不足。这类错误不会重试。
 - **点「测试连接」报 `网络请求失败（Failed to fetch）`**：接口域名没授权（回设置页重新保存并允许），或地址写错 / 本机网络不通。
@@ -368,7 +402,7 @@ npm test        # = node test/smoke.js，用 DOM/chrome/fetch 桩跑关键路径
 - **只支持单标签页闭环**：靠主世界补丁把 `window.open` 改成同页跳转。若京东改成异步打开新窗口，会退化成多标签页，循环会断。
 - **SPA 路由不感知**：脚本在页面加载时按 URL 决定当前步骤。如果京东某天改成前端路由（不刷新页面就换 URL），脚本不会重新路由，需要刷新页面。
 - **选择器强耦合京东前端**：`.star5`、`.rate-comment-content-textarea`、`.thumbnail-item img[originalsrc]` 等都是硬编码，京东改版就会失效。已集中到 `SEL` 常量，改起来是一处。
-- **评价内容不做质量校验**：只检查长度 > 5，不检查是否真的和商品相关。模型跑偏时可能生成跑题评价。
+- **云端路径只做长度校验**：云端返回只检查长度 > 5，不检查是否真的和商品相关，模型跑偏时可能生成跑题评价；本地模板路径有完整校验（长度 / 禁用词 / 不复述商品名 / 3-gram 去重）。
 - **无并发控制**：同一标签页内串行处理，多商品订单也是逐个生成，速度取决于模型响应。
 - **API Key 明文存储**：存在 `chrome.storage.local`，本机其它扩展页面理论上可读。公用电脑请用完清空。
 
@@ -378,7 +412,15 @@ npm test        # = node test/smoke.js，用 DOM/chrome/fetch 桩跑关键路径
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
-### 1.3.0（当前版本）
+### 1.4.0（当前版本）
+
+- 新增：本地模板生成引擎（0 配置 / 离线 / 毫秒级），87 品类 / 76 子类型 / 823 短语 / 39 卖点词 / 25 模板
+- 新增：子类型机制、卖点词回填、规格回填、语义冲突检测、3-gram 去重
+- 新增：浮窗可拖动（位置记忆，双击复位）、诊断面板 🔍
+- 新增：加载前自检 `test/preflight.js`、覆盖率报告 `npm run coverage`、`TESTING.md`
+- 改进：设置页「测试连接」在本地模板模式下预览 10 条样例
+
+### 1.3.0
 
 - 修复：追评模式误用「评价」提示词、误点五星
 - 修复：React 重渲染后评价写到错误商品

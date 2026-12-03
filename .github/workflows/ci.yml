@@ -34,7 +34,12 @@ jobs:
             options.js \
             popup.js \
             shared/defaults.js \
-            test/smoke.js
+            shared/review-corpus.js \
+            shared/review-gen.js \
+            test/preflight.js \
+            test/coverage.js \
+            test/smoke.js \
+            test/review-gen.test.js
           do
             echo "check $f"
             node --check "$f"

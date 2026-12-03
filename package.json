@@ -1,10 +1,11 @@
 {
   "name": "jd-ai-comment-ext",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "京东 AI 自动评价 · Chrome MV3 本地扩展（无构建、无运行时依赖）",
   "scripts": {
-    "test": "node test/smoke.js"
+    "test": "node test/preflight.js && node test/smoke.js && node test/review-gen.test.js",
+    "coverage": "node test/coverage.js"
   },
   "license": "Unlicense"
 }

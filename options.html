@@ -66,6 +66,23 @@
   <div class="sub">本地扩展版 · 移植自 charmingYouYou/JDAIAutoComment</div>
 
   <div class="card">
+    <h2>评价生成方式</h2>
+
+    <div class="field">
+      <label>生成方式 <span class="hint">本地模板无需联网、无需 API Key</span></label>
+      <select id="provider">
+        <option value="auto">自动（有 API Key 用云端，否则本地模板）</option>
+        <option value="template">本地模板（0 配置，离线）</option>
+        <option value="cloud">云端大模型</option>
+      </select>
+      <div class="hint" style="margin:6px 0 0;">
+        本地模板：按商品名识别品类，从内置语料组合出 60~100 字评价，毫秒级、不联网、不产生费用。
+      </div>
+      <div class="hint" id="corpusStats" style="margin:6px 0 0;"></div>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>大模型接口</h2>
 
     <div class="field">
@@ -141,13 +158,15 @@
     本扩展会自动生成并提交商品评价（含统一好评与非本人拍摄的配图），可能违反京东用户协议，涉及评价真实性问题，并可能导致账号被风控、限制或封禁。<br>
     仅供个人学习与自动化技术研究，请自行评估合规与账号风险，后果自负。<br>
     <br>
-    <b>使用步骤</b>：填好 API Key → 保存 → 登录京东 → 打开
+    <b>使用步骤</b>：填好 API Key（不想配可跳过，默认走本地模板）→ 保存 → 登录京东 → 打开
     <code>https://comment.m.jd.com/pc-static/center</code>（新版评价中心）或
     <code>https://club.jd.com/myJdcomments/myJdcomment.action</code>（旧版）→ 页面右侧浮窗点「开始」。
   </div>
 </div>
 
 <script src="shared/defaults.js"></script>
+<script src="shared/review-corpus.js"></script>
+<script src="shared/review-gen.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

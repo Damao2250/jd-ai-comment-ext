@@ -116,7 +116,14 @@ function runContent(scenario) {
     },
     chrome: {
       storage: {
-        local: { get: (k, cb) => cb({ settings: { apiUrl: 'https://api.deepseek.com/v1/chat/completions', apiKey: 'sk-test' } }) },
+        local: {
+          get: (k, cb) => cb({
+            settings: scenario.settings || {
+              apiUrl: 'https://api.deepseek.com/v1/chat/completions',
+              apiKey: 'sk-test'
+            }
+          })
+        },
         onChanged: { addListener() {} }
       },
       runtime: {
@@ -152,6 +159,8 @@ function runContent(scenario) {
 
   const ctx = vm.createContext(sandbox);
   vm.runInContext(read('shared/defaults.js'), ctx, { filename: 'defaults.js' });
+  vm.runInContext(read('shared/review-corpus.js'), ctx, { filename: 'review-corpus.js' });
+  vm.runInContext(read('shared/review-gen.js'), ctx, { filename: 'review-gen.js' });
   vm.runInContext(read('content/content.js'), ctx, { filename: 'content.js' });
   return { logs, sandbox };
 }
@@ -275,6 +284,33 @@ function runBackground() {
     taEl.value === '这款保鲜膜粘性够、厚度合适，撕起来很顺手，冰箱里用着不漏气，会回购。',
     'value=' + JSON.stringify(taEl.value));
   check('E 进入配图/发表阶段', /评价已生成并打五星|评价已生成，开始自动配图/.test(e.logs.join('\n')));
+
+  // --- G：无 API Key → 本地模板生成并回填（0 配置路径） ---
+  const taEl2 = new (class { constructor() { this._v = ''; } get value() { return this._v; } set value(v) { this._v = v; } })();
+  taEl2.isConnected = true;
+  taEl2.dispatchEvent = () => {};
+  scenarioNodes = {
+    textareas: [taEl2],
+    names: [{ textContent: '妙洁保鲜膜 30cm*60m 食品级PE', find: () => ({ text: () => '妙洁保鲜膜 30cm*60m 食品级PE' }) }]
+  };
+  const g = runContent({
+    localStorage: {},
+    sessionStorage: { JD_AI_LOOP_RUNNING: '1' },
+    location: {
+      href: 'https://comment.m.jd.com/pc-static/publish',
+      pathname: '/pc-static/publish',
+      hostname: 'comment.m.jd.com',
+      search: ''
+    },
+    settings: { provider: 'auto', apiUrl: 'https://api.deepseek.com/v1/chat/completions', apiKey: '' }
+  });
+  await wait(6000);
+  const gText = taEl2.value;
+  check('G 无 key 走本地模板并回填 60~100 字',
+    gText.length >= 60 && gText.length <= 100 &&
+    !/物流|快递|客服|包装/.test(gText),
+    'len=' + gText.length + ' value=' + JSON.stringify(gText));
+  check('G 本地模板不请求云端', !g.logs.join('\n').includes('未配置 API Key，将以无鉴权方式请求'));
 
   // --- F：background 白名单 / 重试策略 ---
   const bg = runBackground();

@@ -12,7 +12,9 @@
 | `shared/defaults.js` | 默认配置（三处共用） | 新增配置项 |
 | `options.html/js` | 设置页 | 新增配置项的 UI |
 | `popup.html/js` | 工具栏弹窗 | 快捷入口 |
+| `test/preflight.js` | 加载前自检 | 改 manifest / 权限时必跑 |
 | `test/smoke.js` | 冒烟测试 | 新增分支时补用例 |
+| `test/review-gen.test.js` | 本地模板引擎量化测试 | 改语料 / 引擎时必跑 |
 
 ## 开发流程
 
@@ -22,7 +24,7 @@
 4. 跑测试：
 
    ```bash
-   npm test          # 约 40 秒，21 项检查
+   npm test          # 约 40 秒，68 项检查
    ```
 
 5. 提交 PR。

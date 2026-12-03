@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 function fill(s) {
+  $('provider').value = s.provider || 'auto';
   $('apiUrl').value = s.apiUrl || '';
   $('apiKey').value = s.apiKey || '';
   $('modelName').value = s.modelName || '';
@@ -23,6 +24,7 @@ function read() {
     return isNaN(n) ? d : n;
   };
   return {
+    provider: $('provider').value || 'auto',
     apiUrl: $('apiUrl').value.trim(),
     apiKey: $('apiKey').value.trim(),
     modelName: $('modelName').value.trim(),
@@ -81,6 +83,14 @@ document.addEventListener('DOMContentLoaded', () => {
     fill(Object.assign({}, DEFAULTS, res.settings || {}));
   });
 
+  // 语料规模提示（本地模板 QA）
+  if (typeof JDAIReviewGen !== 'undefined') {
+    const st = JDAIReviewGen.stats();
+    $('corpusStats').textContent = '内置语料 v' + st.version + '：' + st.categories + ' 品类 / ' +
+      st.variants + ' 子类型 / ' + st.phrases + ' 短语 / ' + st.features + ' 卖点词 / ' +
+      st.templates + ' 篇章模板';
+  }
+
   // 预设按钮
   document.querySelectorAll('.presets button').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -100,6 +110,15 @@ document.addEventListener('DOMContentLoaded', () => {
   // 保存（权限请求必须在点击的同步栈里发起，故先 request 再落盘）
   $('save').addEventListener('click', () => {
     const settings = read();
+
+    // 本地模板模式：不需要 API 地址，也不需要域名权限
+    if (settings.provider === 'template') {
+      chrome.storage.local.set({ settings }, () => {
+        flash($('saveMsg'), '✅ 已保存（本地模板，无需联网）', true);
+      });
+      return;
+    }
+
     if (!settings.apiUrl) {
       flash($('saveMsg'), '请填写 API 地址', false);
       return;
@@ -136,6 +155,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const s = read();
     const log = $('log');
     log.style.display = 'block';
+
+    // 本地模板：直接预览 3 条，顺便做语料 QA
+    if (s.provider === 'template') {
+      doTemplateTest(log);
+      flash($('msg'), '✅ 已生成预览', true);
+      return;
+    }
+
     log.textContent = '正在请求 ' + s.apiUrl + ' ...\n';
     $('test').disabled = true;
     flash($('msg'), '', true);
@@ -151,6 +178,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 });
+
+/** 本地模板预览：用真实商品名跑 10 条，看品类识别和文本质量 */
+function doTemplateTest(log) {
+  if (typeof JDAIReviewGen === 'undefined') {
+    log.textContent = '❌ 本地模板引擎未加载（shared/review-gen.js）';
+    return;
+  }
+  const samples = [
+    '妙洁保鲜膜 30cm*60m 食品级PE 厨房冰箱保鲜',
+    '加厚抽绳垃圾袋 45*50cm 家用厨房 3卷90只',
+    '维达抽纸 3层100抽 24包 整箱',
+    '三只松鼠 每日坚果 750g/30包 混合果仁',
+    '伊利纯牛奶 250ml*24盒 整箱',
+    '云南白药 牙膏 180g',
+    '小米 蓝牙耳机 降噪',
+    '绿联 Type-C 数据线 1m 快充',
+    '苏泊尔 不粘锅 28cm 炒锅',
+    '皇家猫粮 2kg 成猫 全价'
+  ];
+  const st = JDAIReviewGen.stats();
+  const history = { texts: [], fingerprints: [] };
+  let out = '语料 v' + st.version + '：' + st.categories + ' 品类 / ' + st.variants +
+    ' 子类型 / ' + st.phrases + ' 短语 / ' + st.templates + ' 篇章模板\n\n';
+  samples.forEach((name) => {
+    const r = JDAIReviewGen.generate({ productName: name, mode: 'review', history });
+    history.texts.push(r.text);
+    history.fingerprints.push(r.fingerprint);
+    out += '【' + name + '】\n→ ' + r.text +
+      '\n（' + r.text.length + ' 字 / ' + r.categoryId + ' / ' + r.templateId + '）\n\n';
+  });
+  log.textContent = out;
+}
 
 function doTest(s, log) {
   chrome.runtime.sendMessage({
