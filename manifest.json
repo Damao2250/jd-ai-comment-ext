@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "京东 AI 自动评价（本地版）",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "内置本地模板生成（0 配置、离线、免 API Key）+ 可选云端大模型，自动配图与自动发表的全自动闭环。",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -68,7 +68,7 @@
         "https://comment.m.jd.com/pc-static/publish*",
         "https://comment.m.jd.com/pc-static/deliveryrate*"
       ],
-      "js": ["shared/defaults.js", "shared/review-corpus.js", "shared/review-gen.js", "content/jquery.min.js", "content/content.js"],
+      "js": ["shared/defaults.js", "shared/api.js", "shared/review-corpus.js", "shared/review-gen.js", "content/jquery.min.js", "content/content.js"],
       "run_at": "document_end",
       "all_frames": false
     }

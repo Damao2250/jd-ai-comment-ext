@@ -403,10 +403,14 @@
         }
 
         const ok = !!SETTINGS.apiKey;
-        let host = '';
-        try { host = new URL(SETTINGS.apiUrl).host; } catch (e) { host = SETTINGS.apiUrl || '-'; }
+        // 把完整端点（host + path）显示出来：只填域名时这里会显示成 host，一眼能看出少了路径
+        let endpoint = '';
+        try {
+            const u = new URL(SETTINGS.apiUrl);
+            endpoint = u.host + (u.pathname === '/' ? '' : u.pathname);
+        } catch (e) { endpoint = SETTINGS.apiUrl || '-'; }
         $h.html(
-            (ok ? '✅ ' : '⚠️ ') + escapeHtml(SETTINGS.modelName || '-') + ' @ ' + escapeHtml(host) +
+            (ok ? '✅ ' : '⚠️ ') + escapeHtml(SETTINGS.modelName || '-') + ' @ ' + escapeHtml(endpoint) +
             '　配图：' + (SETTINGS.enableImage ? '开' : '关') +
             (ok ? '' : '<br>未配置 API Key（本地免鉴权接口可忽略），点右上角 ⚙️ 设置')
         ).css('color', ok ? '#999' : '#e4393c');
@@ -432,6 +436,13 @@
         const lines = [];
         const lock = readLock();
         lines.push('provider = ' + resolveProvider());
+        lines.push('apiUrl = ' + (SETTINGS.apiUrl || '-') + ' / model = ' + (SETTINGS.modelName || '-'));
+        try {
+            const u = new URL(SETTINGS.apiUrl);
+            if (u.pathname === '/' || u.pathname === '') {
+                lines.push('⚠️ API 地址路径是 /，很可能指向网关首页而不是 API 端点（通常需要 .../v1/chat/completions）');
+            }
+        } catch (e) { /* ignore */ }
         lines.push('url = ' + location.href);
         lines.push('running = ' + running + ' / append = ' + isAppend() +
             ' / lock = ' + (lock
@@ -652,16 +663,17 @@
             ? '这个商品我已经用了一段时间，现在写追评，商品全称是:【' + productName + '】。\n\n请写一段60到100字的追评，写用了一段时间后的真实感受（如耐用度、效果是否稳定、会不会回购），严格遵守以下纪律：'
             : '我刚买了商品，商品全称是:【' + productName + '】。\n\n请写一段60到100字的商品评价，严格遵守以下纪律：';
 
-        const body = {
-            model: SETTINGS.modelName,
-            messages: [
-                { role: 'system', content: '你是一名真实的网购买家。' },
-                {
-                    role: 'user',
-                    content: task + '\n1. 必须根据名称推断出它具体是什么东西（比如是保鲜膜、垃圾袋还是零食），然后只评价它该有的特定属性（如保鲜膜就评价粘性/厚度/好撕，垃圾袋评价承重/不漏）。\n2. 绝对禁止使用“物流快”、“客服好”、“包装严实”等万能模板废话。\n3. 不要把商品全名抄一遍，用“这款”、“这个”代替。\n4. 字数必须大于60个字。直接输出纯文本正文，绝对不要有任何前缀或提示语。'
-                }
-            ]
-        };
+        const messages = [
+            { role: 'system', content: '你是一名真实的网购买家。' },
+            {
+                role: 'user',
+                content: task + '\n1. 必须根据名称推断出它具体是什么东西（比如是保鲜膜、垃圾袋还是零食），然后只评价它该有的特定属性（如保鲜膜就评价粘性/厚度/好撕，垃圾袋评价承重/不漏）。\n2. 绝对禁止使用“物流快”、“客服好”、“包装严实”等万能模板废话。\n3. 不要把商品全名抄一遍，用“这款”、“这个”代替。\n4. 字数必须大于60个字。直接输出纯文本正文，绝对不要有任何前缀或提示语。'
+            }
+        ];
+        // 地址是 .../responses 时自动转成 Responses API 请求体（input + instructions）
+        const body = (typeof JDAIApi !== 'undefined' && JDAIApi.buildChatBody)
+            ? JDAIApi.buildChatBody(SETTINGS.apiUrl, SETTINGS.modelName, messages)
+            : { model: SETTINGS.modelName, messages: messages };
 
         sendMessage({
             type: 'CHAT',
@@ -676,19 +688,39 @@
             try {
                 result = JSON.parse(res.text);
             } catch (e) {
-                errorCallback('解析服务器响应失败');
+                // 200 但不是 JSON：基本是地址填成了网关首页 / 文档页
+                const snippet = String(res.text || '').replace(/\s+/g, ' ').slice(0, 160);
+                console.error('[AI Auto Review] 接口返回非 JSON：', res.text);
+                errorCallback('接口返回的不是 JSON（地址不完整或指向网关首页？）：' + snippet);
                 return;
             }
             if (result.error) {
                 errorCallback(result.error.message || result.error.code || 'API 拒绝请求');
                 return;
             }
-            const review = extractContent(result);
+            const review = (typeof JDAIApi !== 'undefined' && JDAIApi.extractContent)
+                ? JDAIApi.extractContent(result, SETTINGS.apiUrl)
+                : extractContent(result);
             if (review && review.length > 5) {
                 successCallback(review);
-            } else {
-                errorCallback('返回内容过短或为空');
+                return;
             }
+            // 推理模型（如 deepseek-v4.1-flash）可能只返回 reasoning、正文为空，
+            // 把推理过程当评价回填会很离谱，这里直接报错让用户换模型。
+            const reasoningOnly = (typeof JDAIApi !== 'undefined' && JDAIApi.hasReasoning)
+                ? JDAIApi.hasReasoning(result)
+                : !!(result.choices && result.choices[0] && result.choices[0].message &&
+                    (result.choices[0].message.reasoning || result.choices[0].message.reasoning_content));
+            if (reasoningOnly) {
+                errorCallback('模型只返回了推理过程（没有正文），请换用非推理模型或增大输出长度');
+                return;
+            }
+            if (result.status === 'incomplete') {
+                errorCallback('模型输出被截断（' +
+                    ((result.incomplete_details && result.incomplete_details.reason) || 'incomplete') + '）');
+                return;
+            }
+            errorCallback('返回内容过短或为空');
         }).catch(function (err) {
             errorCallback(err || '请求超时或网络错误');
         });

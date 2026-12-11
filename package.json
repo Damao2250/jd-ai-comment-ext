@@ -1,6 +1,6 @@
 {
   "name": "jd-ai-comment-ext",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "京东 AI 自动评价 · Chrome MV3 本地扩展：内置本地模板（0 配置离线）+ 可选云端大模型，无构建、无运行时依赖",
   "scripts": {

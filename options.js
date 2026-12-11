@@ -96,6 +96,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       $('apiUrl').value = btn.dataset.url;
       $('modelName').value = btn.dataset.model;
+      scheduleAutoSave();
     });
   });
 
@@ -107,7 +108,37 @@ document.addEventListener('DOMContentLoaded', () => {
     $('toggleKey').textContent = show ? '隐藏' : '显示';
   });
 
-  // 保存（权限请求必须在点击的同步栈里发起，故先 request 再落盘）
+  // 自动保存：避免填完忘记点「保存设置」，重载后配置丢失
+  let autoSaveTimer = null;
+  function scheduleAutoSave() {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      const settings = read();
+      // 地址正在输入（不是 http(s) 开头）时不落盘，避免把半截地址写进去
+      if (settings.provider !== 'template' &&
+          settings.apiUrl && !/^https?:\/\//i.test(settings.apiUrl)) return;
+      chrome.storage.local.set({ settings }, () => {
+        flash($('saveMsg'), '✅ 已自动保存', true);
+      });
+    }, 800);
+  }
+  // 下拉/数字/勾选：改完就存
+  ['provider', 'autoClickDelay', 'enableImage', 'imgPerProduct', 'uploadWaitTimeout', 'maxAttempts']
+    .forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('input', scheduleAutoSave);
+      el.addEventListener('change', scheduleAutoSave);
+    });
+  // 文本输入：失焦才存，避免把「https://.../v1」这种半截地址写进 storage
+  ['apiUrl', 'apiKey', 'modelName'].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('change', scheduleAutoSave);
+  });
+
+  // 保存：先落盘再请求权限。权限被拒/被忽略时配置也不会丢（之前是先 request，
+  // 用户取消权限就整段不保存，重载后只能重新填）。
   $('save').addEventListener('click', () => {
     const settings = read();
 
@@ -127,17 +158,18 @@ document.addEventListener('DOMContentLoaded', () => {
       flash($('saveMsg'), 'API 地址必须以 http:// 或 https:// 开头', false);
       return;
     }
+
+    let permWarned = false;
+    // 1) 先落盘（不依赖权限结果）
+    chrome.storage.local.set({ settings }, () => {
+      if (!permWarned) flash($('saveMsg'), '✅ 已保存', true);
+    });
+    // 2) 再请求权限（必须同步发起，保住用户手势）
     requestApiPermission(settings.apiUrl).then((granted) => {
       if (!granted) {
-        flash($('saveMsg'), '未授权访问该接口域名，请允许权限后重试', false);
-        return;
+        permWarned = true;
+        flash($('saveMsg'), '⚠️ 已保存，但未授权访问该域名；请再点一次「保存设置」并允许权限', false);
       }
-      if (!settings.apiKey && !confirm('未填写 API Key，将以无鉴权方式请求接口。\n（本地代理 / 免鉴权网关可忽略）\n\n继续保存？')) {
-        return;
-      }
-      chrome.storage.local.set({ settings }, () => {
-        flash($('saveMsg'), '✅ 已保存', true);
-      });
     });
   });
 
@@ -164,6 +196,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     log.textContent = '正在请求 ' + s.apiUrl + ' ...\n';
+    // 只填域名时给个提示（不自动改写地址）
+    try {
+      const u = new URL(s.apiUrl);
+      if (u.pathname === '/' || u.pathname === '') {
+        log.textContent += '⚠️ 地址路径是 /，很可能指向网关首页而不是 API 端点。\n' +
+          'OpenAI 兼容接口通常形如 ' + u.origin + '/v1/chat/completions\n\n';
+      }
+    } catch (e) { /* 地址非法时交给后面的校验 */ }
     $('test').disabled = true;
     flash($('msg'), '', true);
 
@@ -212,17 +252,18 @@ function doTemplateTest(log) {
 }
 
 function doTest(s, log) {
+  const messages = [{ role: 'user', content: '只回复两个字：你好' }];
+  // 地址是 .../responses 时自动用 Responses API 请求体
+  const body = (typeof JDAIApi !== 'undefined' && JDAIApi.buildChatBody)
+    ? JDAIApi.buildChatBody(s.apiUrl, s.modelName, messages)
+    : { model: s.modelName, messages: messages };
   chrome.runtime.sendMessage({
     type: 'CHAT',
     payload: {
       apiUrl: s.apiUrl,
       apiKey: s.apiKey,
       maxAttempts: s.maxAttempts,
-      body: {
-        model: s.modelName,
-        messages: [{ role: 'user', content: '只回复两个字：你好' }],
-        max_tokens: 20
-      }
+      body: body
     }
   }, (res) => {
     $('test').disabled = false;
@@ -233,11 +274,47 @@ function doTest(s, log) {
       return;
     }
     if (!res || res.error) {
-      log.textContent += '\n❌ ' + ((res && res.error) || '无响应');
+      const msg = (res && res.error) || '无响应';
+      log.textContent += '\n❌ ' + msg;
       flash($('msg'), '❌ 失败', false);
+      // 模型名不对时，顺手列出网关可用模型，省得用户猜
+      if (/model_not_found|model.*not.*found|no available channel/i.test(msg)) {
+        listModels(s, log);
+      }
       return;
     }
     log.textContent += '\n✅ 响应：\n' + res.text.slice(0, 800);
+    let parsed = null;
+    try { parsed = JSON.parse(res.text); } catch (e) { /* 下面不展示正文 */ }
+    const text = (parsed && typeof JDAIApi !== 'undefined' && JDAIApi.extractContent)
+      ? JDAIApi.extractContent(parsed, s.apiUrl)
+      : '';
+    if (text) log.textContent += '\n\n解析出的正文：\n' + text.slice(0, 400);
     flash($('msg'), '✅ 连接正常', true);
+  });
+}
+
+/** 查询网关可用模型（/v1/chat/completions → /v1/models） */
+function listModels(s, log) {
+  const url = String(s.apiUrl || '').replace(/\/chat\/completions\/?$/i, '/models');
+  if (!url || url === s.apiUrl) return;
+  log.textContent += '\n\n正在查询网关可用模型：' + url + ' ...\n';
+  chrome.runtime.sendMessage({
+    type: 'FETCH_MODELS',
+    payload: { apiUrl: url, apiKey: s.apiKey }
+  }, (res) => {
+    const err = chrome.runtime.lastError;
+    if (err) { log.textContent += '❌ ' + err.message; return; }
+    if (!res || res.error) { log.textContent += '❌ ' + ((res && res.error) || '无响应'); return; }
+    let ids = [];
+    try {
+      const j = JSON.parse(res.text);
+      ids = (j.data || []).map((m) => m && m.id).filter(Boolean);
+    } catch (e) { /* 下面统一输出原文 */ }
+    if (!ids.length) {
+      log.textContent += '未解析到模型列表，原始响应：\n' + String(res.text).slice(0, 400);
+      return;
+    }
+    log.textContent += '✅ 可用模型（把「模型名称」改成其中之一）：\n' + ids.join('\n');
   });
 }

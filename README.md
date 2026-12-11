@@ -145,9 +145,13 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 
 在设置页里从上往下填：
 
-1. **API 地址**：点一个预设按钮（DeepSeek / OpenAI / 智谱 GLM / 通义千问 / Kimi）会自动填好地址和模型名；用自建网关就手填，必须是 `http://` 或 `https://` 开头的完整 `/chat/completions` 地址。
+1. **API 地址**：点一个预设按钮（DeepSeek / OpenAI / 智谱 GLM / 通义千问 / Kimi）会自动填好地址和模型名；用自建网关就手填，必须是 `http://` 或 `https://` 开头的完整端点。
+   - 填 `.../v1/chat/completions` → 走 Chat Completions 协议（`messages`）
+   - 填 `.../v1/responses` → 自动走 Responses API 协议（`input` + `instructions`），无需额外开关
+   - 只填域名（如 `https://llm-gateway.example.com`）会 POST 到网关首页拿到 HTML，测试时报「接口返回的不是 JSON」，需要补全到具体端点。
 2. **API Key**：粘贴你的密钥。点右边的「显示」可以核对有没有粘错。
 3. **模型名称**：预设按钮会自动填。自建网关按服务商文档填。
+   - 报 `model_not_found` / `No available channel` 说明该网关没有这个模型：测试连接失败后会自动查询 `/v1/models` 并列出可用模型名。
 4. **失败重试次数**：保持默认 `4` 即可。
 5. 点 **测试连接** → 下方黑色日志框出现 `✅ 响应：...` 就说明通了。
    - 出现 `❌ HTTP 401` → Key 错了或没这个模型的权限。
@@ -290,9 +294,9 @@ git clone https://github.com/Damao2250/jd-ai-comment-ext.git
 | 配置项 | 默认值 | 范围 | 说明 |
 |--------|--------|------|------|
 | 生成方式 | `auto` | auto / template / cloud | auto = 配了 API Key 走云端，否则本地模板（离线、0 配置） |
-| API 地址 | `https://api.deepseek.com/v1/chat/completions` | — | 兼容 OpenAI 格式的 Chat Completions 接口 |
+| API 地址 | `https://api.deepseek.com/v1/chat/completions` | — | 兼容 OpenAI 格式；以 `/responses` 结尾时自动改用 Responses API 协议 |
 | API Key | 空 | — | 仅存本机。留空会二次确认（本地免鉴权网关可留空） |
-| 模型名称 | `deepseek-chat` | — | 按接口提供商填 |
+| 模型名称 | `deepseek-v4.1-flash` | — | 按接口提供商填（网关可用模型见 `/v1/models`） |
 | 自动点击前等待 | `3000` ms | 0–60000 | 点「去评价 / 发表 / 返回」前的等待。网络慢、页面渲染慢就调大 |
 | 自动配图 | 开 | — | 关闭则跳过配图直接发表 |
 | 每个商品上传几张图 | `2` | 1–9 | 从该商品晒单图里随机取 |
@@ -432,7 +436,16 @@ npm run coverage -- 商品名.txt     # 品类覆盖率报告（未覆盖清单�
 
 完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
-### 1.4.0（当前版本）
+### 1.5.0（当前版本）
+
+- 新增：支持 OpenAI Responses API（API 地址以 `/responses` 结尾时自动切换协议）
+- 新增：`shared/api.js` 统一请求体构造与响应解析（Chat Completions / Responses）
+- 变更：默认模型改为 `deepseek-v4.1-flash`
+- 修复：设置页权限弹窗取消后配置不保存（改为先落盘再请求权限 + 自动保存）
+- 修复：`Failed to fetch` / `qos admission timeout` / 非 JSON 响应的报错更可操作
+- 改进：重试单次等待封顶 30s，避免重试次数调高后等十几分钟
+
+### 1.4.0
 
 - 新增：本地模板生成引擎（0 配置 / 离线 / 毫秒级），87 品类 / 76 子类型 / 823 短语 / 39 卖点词 / 25 模板
 - 新增：子类型机制、卖点词回填、规格回填、语义冲突检测、3-gram 去重

@@ -14,7 +14,7 @@ var JDAI_DEFAULTS = {
   provider: 'auto',
   apiKey: '',
   apiUrl: 'https://api.deepseek.com/v1/chat/completions',
-  modelName: 'deepseek-chat',
+  modelName: 'deepseek-v4.1-flash',
   autoClickDelay: 3000,
   enableImage: true,
   imgPerProduct: 2,

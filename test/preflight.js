@@ -96,12 +96,13 @@ check('隔离世界脚本存在', !!isolated);
 if (isolated) {
   const js = isolated.js || [];
   const idx = (f) => js.indexOf(f);
-  check('注入顺序：defaults → review-corpus → review-gen → jquery → content',
+  check('注入顺序：defaults → api → review-corpus → review-gen → jquery → content',
     idx('shared/defaults.js') === 0 &&
-    idx('shared/review-corpus.js') === 1 &&
-    idx('shared/review-gen.js') === 2 &&
-    idx('content/jquery.min.js') === 3 &&
-    idx('content/content.js') === 4,
+    idx('shared/api.js') === 1 &&
+    idx('shared/review-corpus.js') === 2 &&
+    idx('shared/review-gen.js') === 3 &&
+    idx('content/jquery.min.js') === 4 &&
+    idx('content/content.js') === 5,
     js.join(' → '));
   check('隔离世界在 document_end 注入', isolated.run_at === 'document_end', isolated.run_at);
   check('matches 覆盖新版与旧版评价页',
@@ -131,6 +132,7 @@ const jsFiles = [
   'options.js',
   'popup.js',
   'shared/defaults.js',
+  'shared/api.js',
   'shared/review-corpus.js',
   'shared/review-gen.js'
 ];

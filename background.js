@@ -88,6 +88,19 @@ async function handleFetchImage(url) {
   return { dataUrl: bufferToDataUrl(buf, ct), contentType: ct };
 }
 
+/** 查询网关可用模型（设置页「测试连接」失败时用来提示正确的模型名） */
+async function handleListModels(payload) {
+  const { apiUrl, apiKey } = payload || {};
+  const u = parseUrl(apiUrl);
+  if (!u) throw new Error('API 地址不合法（需要 http/https）：' + String(apiUrl).slice(0, 120));
+  const headers = {};
+  if (apiKey) headers['Authorization'] = 'Bearer ' + apiKey;
+  const resp = await fetch(apiUrl, { headers });
+  const text = await resp.text();
+  if (!resp.ok) throw new Error('HTTP ' + resp.status + ': ' + String(text).slice(0, 200));
+  return { text };
+}
+
 async function handleFetchJson(url) {
   if (!isAllowedJsonUrl(url)) throw new Error('不允许请求该域名：' + String(url).slice(0, 120));
   const resp = await fetch(url, { credentials: 'include' });
@@ -136,6 +149,23 @@ async function chatOnce(apiUrl, headers, body) {
       err.retryable = isRetryable(resp.status, text);
       throw err;
     }
+
+    // 200 但不是 JSON：几乎都是 API 地址填错（POST 到了网关首页 / 文档页），
+    // 或者网关默认返回了 SSE 流。重试没有意义，直接把响应片段透出来。
+    const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+    const trimmed = String(text).trim();
+    if (ct.indexOf('html') !== -1 || !/^[\[{]/.test(trimmed)) {
+      const isSse = /^data:/.test(trimmed);
+      const err = new Error(
+        (isSse
+          ? '接口返回了 SSE 流（stream=true），本扩展需要非流式 JSON 响应'
+          : '接口返回的不是 JSON（' + (ct || '未知 Content-Type') + '）：' +
+            (trimmed.slice(0, 120).replace(/\s+/g, ' ') || '(空响应)')) +
+        '。请检查 API 地址是否完整（通常需要 .../v1/chat/completions），以及模型名是否存在于该网关'
+      );
+      err.retryable = false;
+      throw err;
+    }
     return { text };
   } catch (e) {
     if (e.name === 'AbortError') {
@@ -143,9 +173,10 @@ async function chatOnce(apiUrl, headers, body) {
       err.retryable = true;
       throw err;
     }
-    // fetch 直接抛 TypeError 通常是：未授权访问该域名 / DNS 失败 / 断网
+    // fetch 直接抛 TypeError 通常是：未授权访问该域名 / DNS 失败 / 断网 / 连接被重置
     if (e instanceof TypeError) {
-      const err = new Error('网络请求失败（' + e.message + '）：若接口域名未授权，请到设置页重新点「保存设置」并允许权限');
+      const err = new Error('网络请求失败（' + e.message + '）');
+      err.network = true;
       err.retryable = true;
       throw err;
     }
@@ -180,21 +211,34 @@ async function handleChat(payload, tabId) {
   };
 
   let lastErr = null;
+  let sawHttpResponse = false;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       const res = await chatOnce(apiUrl, headers, body);
+      sawHttpResponse = true;
       if (attempt > 1) res.attempts = attempt;
       return res;
     } catch (e) {
+      // 只要拿到过 HTTP 响应（包括 4xx/5xx），就说明域名权限是好的
+      if (e.status) sawHttpResponse = true;
       lastErr = e;
       if (!e.retryable || attempt === MAX_ATTEMPTS) break;
-      // 1.5s → 3s → 6s，加抖动避免多标签同时重试
-      const wait = 1500 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 800);
+      // 1.5s → 3s → 6s，加抖动避免多标签同时重试；单次等待封顶 30s，
+      // 否则把重试次数调到 10 时会等到十几分钟
+      const wait = Math.min(30000, 1500 * Math.pow(2, attempt - 1)) + Math.floor(Math.random() * 800);
       console.warn('[AI Auto Review] 第 ' + attempt + ' 次请求失败，' + wait + 'ms 后重试：' + e.message);
       notify('接口繁忙（' + e.message.slice(0, 80) + '），' + Math.round(wait / 1000) +
         ' 秒后重试（第 ' + attempt + '/' + MAX_ATTEMPTS + ' 次）');
       await sleep(wait);
     }
+  }
+  if (lastErr && lastErr.network) {
+    lastErr.message += sawHttpResponse
+      ? '：已成功连上接口（收到过 HTTP 响应），说明域名权限没问题，多半是网关限流 / 连接被重置 / 网络波动，稍后重试或换网络'
+      : '：若这是第一次请求就失败，请到设置页重新点「保存设置」并允许域名权限';
+  }
+  if (lastErr && /qos admission|admission timeout/i.test(lastErr.message)) {
+    lastErr.message += '：这是网关侧的排队/容量问题（不是扩展或配置问题）。建议等几分钟再点「开始」，或把「失败重试次数」调到 8~10，或联系网关管理员给该分组加并发';
   }
   if (lastErr && lastErr.retryable) {
     throw new Error(lastErr.message + '（已重试 ' + MAX_ATTEMPTS + ' 次）');
@@ -215,6 +259,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'FETCH_JSON') {
     handleFetchJson(msg.url)
+      .then(sendResponse)
+      .catch((e) => sendResponse({ error: e.message || String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'FETCH_MODELS') {
+    handleListModels(msg.payload)
       .then(sendResponse)
       .catch((e) => sendResponse({ error: e.message || String(e) }));
     return true;

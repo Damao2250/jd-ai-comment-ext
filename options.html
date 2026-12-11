@@ -86,7 +86,7 @@
     <h2>大模型接口</h2>
 
     <div class="field">
-      <label>API 地址 <span class="hint">兼容 OpenAI 格式的 /chat/completions</span></label>
+      <label>API 地址 <span class="hint">兼容 OpenAI 格式；填 .../chat/completions 或 .../responses（自动切换协议）</span></label>
       <input type="text" id="apiUrl" placeholder="https://api.deepseek.com/v1/chat/completions" spellcheck="false">
       <div class="presets">
         <button data-url="https://api.deepseek.com/v1/chat/completions" data-model="deepseek-chat">DeepSeek</button>
@@ -107,7 +107,7 @@
 
     <div class="field">
       <label>模型名称</label>
-      <input type="text" id="modelName" placeholder="deepseek-chat" spellcheck="false">
+      <input type="text" id="modelName" placeholder="deepseek-v4.1-flash" spellcheck="false">
     </div>
 
     <div class="field">
@@ -165,6 +165,7 @@
 </div>
 
 <script src="shared/defaults.js"></script>
+<script src="shared/api.js"></script>
 <script src="shared/review-corpus.js"></script>
 <script src="shared/review-gen.js"></script>
 <script src="options.js"></script>

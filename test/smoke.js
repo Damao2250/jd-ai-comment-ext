@@ -130,6 +130,23 @@ function runContent(scenario) {
         onMessage: { addListener() {} },
         sendMessage: (m, cb) => {
           if (m && m.type === 'CHAT') {
+            const apiUrl = (m.payload && m.payload.apiUrl) || '';
+            // Responses API：返回 output[] 形态，验证 content.js 的解析分支
+            if (/\/responses$/.test(apiUrl)) {
+              cb({
+                text: JSON.stringify({
+                  output: [
+                    { type: 'reasoning', summary: [] },
+                    {
+                      type: 'message',
+                      role: 'assistant',
+                      content: [{ type: 'output_text', text: '这款保鲜膜粘性够、厚度合适，撕起来很顺手，冰箱里用着不漏气，会回购。' }]
+                    }
+                  ]
+                })
+              });
+              return;
+            }
             // 故意返回「content 为分段数组」的形态，验证 extractContent 的兼容分支
             cb({
               text: JSON.stringify({
@@ -159,6 +176,7 @@ function runContent(scenario) {
 
   const ctx = vm.createContext(sandbox);
   vm.runInContext(read('shared/defaults.js'), ctx, { filename: 'defaults.js' });
+  vm.runInContext(read('shared/api.js'), ctx, { filename: 'api.js' });
   vm.runInContext(read('shared/review-corpus.js'), ctx, { filename: 'review-corpus.js' });
   vm.runInContext(read('shared/review-gen.js'), ctx, { filename: 'review-gen.js' });
   vm.runInContext(read('content/content.js'), ctx, { filename: 'content.js' });
@@ -175,12 +193,13 @@ function runBackground() {
     console: { log() {}, warn() {}, error() {} },
     setTimeout, clearTimeout, setInterval, clearInterval,
     Promise, Object, Array, Math, Date, JSON, String, Number, Boolean, parseInt, isNaN,
-    URL, URLSearchParams, Error, RegExp, Uint8Array, AbortController,
+    URL, URLSearchParams, Error, RegExp, Uint8Array, AbortController, TypeError,
     btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
     atob: (s) => Buffer.from(s, 'base64').toString('binary'),
     fetch: async (url) => {
       fetchCalls.push(String(url));
       const plan = fetchPlan.shift() || { status: 200, body: '{}' };
+      if (plan.throw) throw new TypeError(plan.throw);
       return {
         ok: plan.status >= 200 && plan.status < 300,
         status: plan.status,
@@ -312,6 +331,32 @@ function runBackground() {
     'len=' + gText.length + ' value=' + JSON.stringify(gText));
   check('G 本地模板不请求云端', !g.logs.join('\n').includes('未配置 API Key，将以无鉴权方式请求'));
 
+  // --- J：Responses API 端点 → 请求体用 input，响应取 output_text 并回填 ---
+  const taEl3 = new (class { constructor() { this._v = ''; } get value() { return this._v; } set value(v) { this._v = v; } })();
+  taEl3.isConnected = true;
+  taEl3.dispatchEvent = () => {};
+  scenarioNodes = {
+    textareas: [taEl3],
+    names: [{ textContent: '测试保鲜膜 30cm', find: () => ({ text: () => '测试保鲜膜 30cm' }) }]
+  };
+  const j = runContent({
+    localStorage: {},
+    sessionStorage: { JD_AI_LOOP_RUNNING: '1' },
+    location: {
+      href: 'https://comment.m.jd.com/pc-static/publish',
+      pathname: '/pc-static/publish',
+      hostname: 'comment.m.jd.com',
+      search: ''
+    },
+    settings: { provider: 'cloud', apiUrl: 'https://gw.example.com/v1/responses', apiKey: 'k' }
+  });
+  await wait(6000);
+  check('J Responses API 响应被正确回填',
+    taEl3.value === '这款保鲜膜粘性够、厚度合适，撕起来很顺手，冰箱里用着不漏气，会回购。',
+    'value=' + JSON.stringify(taEl3.value));
+  check('J Responses 端点进入配图/发表阶段',
+    /评价已生成并打五星|评价已生成，开始自动配图/.test(j.logs.join('\n')));
+
   // --- F：background 白名单 / 重试策略 ---
   const bg = runBackground();
 
@@ -362,6 +407,76 @@ function runBackground() {
 
   r = await bg.send({ type: 'CHAT', payload: { apiUrl: 'ftp://x/y', body: { model: 'm' } } });
   check('F 拒绝非法 API 协议', /不合法/.test(r.error || ''));
+
+  // 地址只填了域名 → 网关返回首页 HTML：要给出可操作的报错，且不重试
+  bg.resetCalls();
+  bg.setPlan([{ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>New API</title>' }]);
+  r = await bg.send({
+    type: 'CHAT',
+    payload: { apiUrl: 'https://llm-gateway.example.com', apiKey: 'k', body: { model: 'm' }, maxAttempts: 4 }
+  });
+  check('F 网关首页 HTML 报错可操作',
+    /不是 JSON/.test(r.error || '') && /chat\/completions/.test(r.error || ''), r.error);
+  check('F HTML 响应不重试', bg.fetchCalls.length === 1, 'calls=' + bg.fetchCalls.length);
+
+  // 查询可用模型（设置页 model_not_found 时用）
+  bg.resetCalls();
+  bg.setPlan([{ status: 200, body: '{"data":[{"id":"deepseek-v4.1-flash"}]}' }]);
+  r = await bg.send({
+    type: 'FETCH_MODELS',
+    payload: { apiUrl: 'https://llm-gateway.example.com/v1/models', apiKey: 'k' }
+  });
+  check('F 查询可用模型', /deepseek-v4\.1-flash/.test(r.text || ''), r.error);
+
+  // 收到过 503 之后再 Failed to fetch：不能再归咎于「域名未授权」
+  bg.resetCalls();
+  bg.setPlan([
+    { status: 503, body: '{"error":{"message":"qos admission timeout"}}' },
+    { throw: 'Failed to fetch' }
+  ]);
+  r = await bg.send({
+    type: 'CHAT',
+    payload: { apiUrl: 'https://llm-gateway.example.com/v1/chat/completions', apiKey: 'k', body: { model: 'm' }, maxAttempts: 2 }
+  });
+  check('F 收到过 HTTP 响应后网络失败 → 不归咎权限',
+    /已成功连上接口/.test(r.error || '') && !/未授权/.test(r.error || ''), r.error);
+
+  // 第一次就 Failed to fetch：才提示检查域名权限
+  bg.resetCalls();
+  bg.setPlan([{ throw: 'Failed to fetch' }]);
+  r = await bg.send({
+    type: 'CHAT',
+    payload: { apiUrl: 'https://llm-gateway.example.com/v1/chat/completions', apiKey: 'k', body: { model: 'm' }, maxAttempts: 1 }
+  });
+  check('F 首次网络失败 → 提示检查权限', /域名权限/.test(r.error || ''), r.error);
+
+  // --- I：Responses API 适配 ---
+  const i = runContent({ localStorage: {}, sessionStorage: {}, location: CENTER });
+  const api = i.sandbox.JDAIApi;
+  check('I 识别 /responses 端点', api.isResponsesApi('https://gw.example.com/v1/responses') === true);
+  check('I 识别 /chat/completions 端点', api.isResponsesApi('https://gw.example.com/v1/chat/completions') === false);
+  const rbody = api.buildChatBody('https://gw.example.com/v1/responses', 'm', [
+    { role: 'system', content: 'sys' },
+    { role: 'user', content: 'hi' }
+  ]);
+  check('I Responses 请求体用 input + instructions',
+    Array.isArray(rbody.input) && rbody.input.length === 1 &&
+    rbody.instructions === 'sys' && !rbody.messages,
+    JSON.stringify(rbody));
+  const rtext = api.extractContent({
+    output: [
+      { type: 'reasoning', summary: [] },
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '你好' }] }
+    ]
+  }, 'https://gw.example.com/v1/responses');
+  check('I Responses 响应取 output_text', rtext === '你好', rtext);
+  const ctext = api.extractContent(
+    { choices: [{ message: { content: 'chat' } }] },
+    'https://gw.example.com/v1/chat/completions'
+  );
+  check('I Chat Completions 响应仍可解析', ctext === 'chat', ctext);
+  check('I 识别只有推理没有正文',
+    api.hasReasoning({ output: [{ type: 'reasoning', summary: [] }] }) === true);
 
   console.log(fail ? '\n' + fail + ' 项失败' : '\n全部通过');
   process.exit(fail ? 1 : 0);

@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与
 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.5.0] - 2026-12-11
+
+### 新增
+
+- **支持 OpenAI Responses API**：API 地址以 `/responses` 结尾时自动切换协议，无需额外开关
+  - 请求体：`messages` → `input`，`system` 提示 → `instructions`
+  - 响应解析：`output[] → type=message → content[] → output_text`，兼容顶层 `output_text` 和个别网关把结果塞进 `choices` 的情况
+  - 设置页「测试连接」同步支持，并额外显示解析出的正文
+  - 新增 `shared/api.js`（纯函数，content / options / test 共用）
+
+### 变更
+
+- 默认模型名改为 `deepseek-v4.1-flash`（默认 API 地址仍是 DeepSeek 官方，自建网关请自行改地址）
+- 设置页改为**先落盘再请求权限**，并新增 800ms 防抖自动保存：
+  - 以前权限弹窗被取消/忽略时整段配置不会保存，重载后只能重新填
+  - 现在填完即自动保存，点「保存设置」也不会因为权限失败而丢配置
+
+### 修复
+
+- 接口地址只填域名（如 `https://llm-gateway.top-leading.com`）时，POST 到网关首页拿到 HTML，
+  只报「解析服务器响应失败」，完全看不出是地址填错。现在：
+  - background 检测到 200 但非 JSON（HTML / SSE）时，把 Content-Type 和响应片段透出，并提示检查地址与模型名；这类错误不再重试
+  - 内容脚本解析失败时同样透出响应片段，不再只报「解析服务器响应失败」
+  - 不做地址自动补全，保持用户填什么就请求什么
+- `Failed to fetch` 不再一律归咎于「域名未授权」：收到过 HTTP 响应（包括 503）后再说网络失败，会提示是网关限流/连接被重置/网络波动
+- `qos admission timeout` 的最终报错会额外提示「网关排队已满，建议稍后重试或换模型/服务商」
+- 设置页「测试连接」遇到 `model_not_found` / `No available channel` 时，自动查询 `/v1/models` 并列出网关可用模型
+- 云端返回 `content` 为空、只有推理过程（`reasoning`）时给出明确提示，而不是含糊的「返回内容过短或为空」
+
 ## [1.4.0] - 2026-12-03
 
 ### 新增
